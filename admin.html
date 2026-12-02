@@ -70,6 +70,11 @@ html,body{height:100%;font-family:var(--font-b);background:var(--gris);color:var
 .filtro-btn{font-family:var(--font-b);font-size:.78rem;font-weight:500;padding:.4rem .9rem;border-radius:2rem;border:1.5px solid rgba(61,37,16,.15);background:white;color:#888;cursor:pointer;transition:all .15s}
 .filtro-btn:hover{border-color:var(--marron);color:var(--marron)}
 .filtro-btn.active{background:var(--marron);border-color:var(--marron);color:white}
+.paginacion{display:flex;align-items:center;justify-content:center;gap:1rem;flex-wrap:wrap;margin:1.2rem 0 .5rem}
+.paginacion button{font-family:var(--font-b);font-size:.82rem;font-weight:600;padding:.5rem 1.1rem;border-radius:2rem;border:1.5px solid var(--marron);background:white;color:var(--marron);cursor:pointer;transition:all .15s}
+.paginacion button:hover:not(:disabled){background:var(--marron);color:white}
+.paginacion button:disabled{opacity:.35;cursor:not-allowed}
+.paginacion .pag-info{font-size:.82rem;color:#777}
 .filtros-right{margin-left:auto}
 .search-input{font-family:var(--font-b);font-size:.82rem;padding:.4rem .9rem;border:1.5px solid rgba(61,37,16,.15);border-radius:2rem;outline:none;background:white;color:var(--marron);width:200px}
 .search-input:focus{border-color:var(--verde)}
@@ -280,6 +285,7 @@ html,body{height:100%;font-family:var(--font-b);background:var(--gris);color:var
           <tbody id="tablaBody"><tr><td colspan="7"><div class="empty-state">Cargando...</div></td></tr></tbody>
         </table>
       </div>
+      <div class="paginacion" id="paginacion" style="display:none"></div>
     </div>
 
     <!-- CALENDARIO -->
@@ -507,7 +513,8 @@ const db = getFirestore(app);
 
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const DIAS_CORTO = ['Do','Lu','Ma','Mi','Ju','Vi','Sa'];
-let reservas = [], bloqueadas = [], estrellasTemp = {}, busquedaCliente = '', filtroActual = 'todos', busquedaActual = '';
+let reservas = [], bloqueadas = [], estrellasTemp = {}, busquedaCliente = '', filtroActual = 'todos', busquedaActual = '', paginaActual = 1;
+const RESERVAS_POR_PAGINA = 20;
 
 function fmtFecha(str) { if(!str)return'—'; const[y,m,d]=str.split('-'); return `${parseInt(d)} de ${MESES[parseInt(m)-1]} de ${y}`; }
 function fmtFechaEmail(str) { if(!str)return'—'; const[y,m,d]=str.split('-'); const dias=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']; const f=new Date(parseInt(y),parseInt(m)-1,parseInt(d)); return `${dias[f.getDay()]} ${parseInt(d)} de ${MESES[parseInt(m)-1]} de ${y}`; }
@@ -560,8 +567,9 @@ window.mostrarView=(id,el)=>{
 };
 
 // ── TABLA ──
-window.filtrar=(estado,btn)=>{ filtroActual=estado; document.querySelectorAll('.filtro-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderTabla(); };
-window.buscar=(val)=>{ busquedaActual=val; renderTabla(); };
+window.filtrar=(estado,btn)=>{ filtroActual=estado; paginaActual=1; document.querySelectorAll('.filtro-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderTabla(); };
+window.buscar=(val)=>{ busquedaActual=val; paginaActual=1; renderTabla(); };
+window.cambiarPagina=(delta)=>{ paginaActual+=delta; renderTabla(); document.querySelector('.tabla-wrap')?.scrollIntoView({behavior:'smooth',block:'start'}); };
 
 function renderTabla(){
   const hoy2 = new Date(); hoy2.setHours(0,0,0,0);
@@ -581,10 +589,26 @@ function renderTabla(){
     return true;
   }).sort((a,b)=>{
     if(a.estado==='pendiente'&&b.estado==='pendiente') return (b.creado?.seconds||0)-(a.creado?.seconds||0);
+    if(filtroActual==='realizado') return (b.fecha||'').localeCompare(a.fecha||''); // más recientes primero
     return (a.fecha||'').localeCompare(b.fecha||'');
   });
   const tbody=document.getElementById('tablaBody');
-  if(!datos.length){tbody.innerHTML='<tr><td colspan="7"><div class="empty-state">No hay reservas</div></td></tr>';return;}
+  const pagEl=document.getElementById('paginacion');
+  if(!datos.length){tbody.innerHTML='<tr><td colspan="7"><div class="empty-state">No hay reservas</div></td></tr>'; if(pagEl) pagEl.style.display='none'; return;}
+  // Paginación: solo en la solapa "Realizados", de a 20
+  if(filtroActual==='realizado'){
+    const totalPag=Math.max(1,Math.ceil(datos.length/RESERVAS_POR_PAGINA));
+    paginaActual=Math.min(Math.max(1,paginaActual),totalPag);
+    const desde=(paginaActual-1)*RESERVAS_POR_PAGINA;
+    const total=datos.length;
+    datos=datos.slice(desde,desde+RESERVAS_POR_PAGINA);
+    if(pagEl){
+      if(totalPag>1){
+        pagEl.innerHTML=`<button onclick="cambiarPagina(-1)" ${paginaActual<=1?'disabled':''}>← Anterior</button><span class="pag-info">Página ${paginaActual} de ${totalPag} · mostrando ${desde+1}–${desde+datos.length} de ${total}</span><button onclick="cambiarPagina(1)" ${paginaActual>=totalPag?'disabled':''}>Siguiente →</button>`;
+        pagEl.style.display='flex';
+      } else pagEl.style.display='none';
+    }
+  } else if(pagEl) pagEl.style.display='none';
   const badges={pendiente:'⏳ Pendiente',confirmado:'✅ Confirmado',rechazado:'❌ Rechazado',cancelado:'🚫 Cancelado'};
   const hoy3 = new Date(); hoy3.setHours(0,0,0,0);
   const esV=rolActual==='viewer';
